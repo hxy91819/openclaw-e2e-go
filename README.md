@@ -46,6 +46,10 @@ OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw/.worktrees/openclaw-main-e2e-cdp \
 OPENCLAW_E2E_ENABLE_BROWSER_CDP=1 \
 OPENCLAW_E2E_EXPECT_CDP_START_FAILURE=1 \
 go test ./specs/browser -v
+
+# Update service-env guard regression (Docker + systemd black-box)
+OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
+go test ./specs/update -v
 ```
 
 Notes:
