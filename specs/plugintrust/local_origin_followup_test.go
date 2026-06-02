@@ -6,27 +6,29 @@
 //
 // What this spec proves
 // ---------------------
-// The autoreview follow-up asks whether the loader gate landed by PR #82579
-// / PR #86953 should generalize from "skip workspace-origin plugins unless
-// trusted" to "skip ALL untrusted local-origin plugins unless trusted",
-// where local-origin specifically means workspace AND plugins.load.paths.
+// The loader gate (PR #82579 / #86953, hardened by #89456) blocks
+// untrusted local-origin plugins during channels setup. "Local-origin" means
+// workspace AND plugins.load.paths origins. The gate is exercised through
+// `channels add`, which loads the plugin's setup-entry (declared via
+// package.json `openclaw.setupEntry`), not its full extensions entry.
 //
 // This Go test orchestrates an isolated container in which the bash script
 // scripts/docker/test-plugintrust-local-origin.sh exercises four cases:
 //
 //	case 1: workspace-origin shadow + not trusted              -> must NOT execute
 //	case 2: workspace-origin shadow + plugins.allow trust      -> must execute
-//	case 3: plugins.load.paths origin + not trusted            -> probe (gap today)
-//	case 4: plugins.load.paths origin + plugins.allow trust    -> must execute
+//	case 3: plugins.load.paths origin + not trusted           -> must NOT execute
+//	case 4: plugins.load.paths origin + plugins.allow trust   -> must execute
 //
 // Case 3 has two assertion modes:
-//   - default reproduce mode: the bash script reports PROBE: lines instead
-//     of failing, and this Go test only asserts the rest of the suite is
-//     well-formed. This is how the spec stays useful as a "gap still open"
-//     regression probe before the follow-up lands.
+//   - Default (reproduce): the bash script reports PROBE: lines instead of
+//     failing, and the Go test only asserts the rest of the suite is
+//     well-formed. Useful as a regression probe on main where the follow-up
+//     has not landed yet.
 //   - OPENCLAW_E2E_FOLLOWUP_EXPECT_FIXED=1: the bash script asserts the
-//     gap is closed; the Go test forwards the env and treats failure to
-//     close the gap as a hard test failure.
+//     gate is closed; the Go test forwards the env and treats any marker
+//     present as a hard failure. Use this on branches that include the
+//     follow-up fix.
 //
 // Transport choices and rationale
 // -------------------------------
