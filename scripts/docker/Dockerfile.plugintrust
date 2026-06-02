@@ -1,0 +1,111 @@
+# syntax=docker/dockerfile:1.7
+#
+# OpenClaw e2e (plugintrust): pre-baked image used as the crabbox docker
+# provider's base image for specs/plugintrust/local_origin_followup_test.go.
+#
+# Why pre-baked?
+#   crabbox docker provider syncs the calling repo (openclaw-e2e-go) into
+#   /workspace/crabbox via `docker cp`. It does NOT bind-mount or sync the
+#   sibling openclaw checkout. So the openclaw build artefacts must already
+#   live inside the image when crabbox starts the container. Fixtures and
+#   scripts come from openclaw-e2e-go via the normal crabbox sync path.
+#
+# Layer plan (top = stable, bottom = volatile):
+#   1. ubuntu:22.04                     -- ~year-stable
+#   2. apt + node + corepack            -- quarter-stable
+#   3. pnpm + workspace lockfile copy   -- changes when openclaw deps change
+#   4. pnpm install --frozen-lockfile   -- cached when (3) unchanged
+#   5. COPY . .                         -- changes on any openclaw src edit
+#   6. pnpm build                       -- last-mile rebuild only
+#
+# Build context: an in-memory tarball that the Go spec assembles from the
+# host openclaw checkout (filtered, no node_modules / .git / .worktrees /
+# dist). The host openclaw repo is never written to.
+
+# ---------------------------------------------------------------------------
+# Stage 1: OS + Node toolchain (rebuild ~quarterly)
+# ---------------------------------------------------------------------------
+FROM ubuntu:22.04 AS toolchain
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    NODE_OPTIONS=--max-old-space-size=8192
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl git tar bash xz-utils python3 build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node 22 (matches openclaw runtime baseline).
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Enable corepack so pnpm version follows the openclaw repo's packageManager
+# declaration. We do NOT pin a global pnpm version here; corepack reads the
+# repo's package.json on first invocation inside /opt/openclaw.
+RUN corepack enable
+
+# ---------------------------------------------------------------------------
+# Stage 2: openclaw build (rebuild only when openclaw source changes)
+# ---------------------------------------------------------------------------
+FROM toolchain AS build
+
+WORKDIR /opt/openclaw
+
+# Crank up parallelism for the host's available cores. These are install-time
+# knobs only; they are NOT written back to the openclaw repo.
+ENV CI=true \
+    PNPM_CONFIRM_MODULES_PURGE=false
+
+# 2a. Dependency descriptors first. Cache invalidates only when the lockfile
+#     or any package.json under packages/extensions/apps/ui/etc. changes.
+#     We let the Go spec push an already-filtered tarball; if the tarball
+#     contains node_modules / dist by mistake, the .dockerignore-equivalent
+#     filtering on the Go side is what protects us.
+#
+#     `patches/` is required by `pnpm install` because pnpm-workspace.yaml
+#     references patched dependencies (see openclaw/patches/*.patch).
+#     Omitting it makes install fail with "patch file not found".
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches patches
+COPY packages packages
+COPY extensions extensions
+COPY apps apps
+COPY ui ui
+COPY scripts scripts
+
+# 2b. Install. BuildKit cache mounts give us cross-build pnpm store reuse
+#     even when the lockfile changes (only deltas hit the network).
+#
+#     `network-concurrency` is the only parallelism knob we set explicitly.
+#     `--workspace-concurrency` does not exist on pnpm 11; pnpm already
+#     parallelizes workspace tasks aggressively by default.
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store,sharing=locked \
+    --mount=type=cache,target=/root/.cache,sharing=locked \
+    pnpm config set network-concurrency 32 \
+    && pnpm install --frozen-lockfile
+
+# 2c. Bring in the rest of the source. Anything outside the dirs above only
+#     enters the image at this layer; src edits land here.
+COPY . .
+
+# 2d. Build. tsgo is already multi-threaded so we do NOT add `--parallel` --
+#     stacking pnpm-level parallelism on top of tsgo's own thread pool tends
+#     to go slower and risk OOM. We still keep the cache mount so tsgo's
+#     incremental info survives across rebuilds.
+RUN --mount=type=cache,target=/root/.cache,sharing=locked \
+    pnpm build
+
+# 2e. Stable shim on PATH so test scripts can call `openclaw` without
+#     guessing install paths. Reads OPENCLAW_HOME at run time like the real
+#     bin would.
+RUN printf '#!/usr/bin/env bash\nexec node /opt/openclaw/openclaw.mjs "$@"\n' \
+        > /usr/local/bin/openclaw \
+    && chmod +x /usr/local/bin/openclaw
+
+# Sanity check at build time -- we want build failures to surface in the
+# image build, not at first crabbox run.
+RUN openclaw --version
+
+WORKDIR /workspace/crabbox
