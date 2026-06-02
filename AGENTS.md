@@ -275,3 +275,17 @@ Pass `--allow-unconfigured` or create a minimal config file in `OPENCLAW_HOME`.
 - Update Dockerfile when OpenClaw bumps Node.js requirements.
 - Rebuild base image periodically: `docker build -t openclaw-e2e-systemd-node -f scripts/docker/Dockerfile .`
 - Keep bash scripts idempotent where possible (safe to re-run).
+
+## Pre-baked image specs (plugintrust pattern)
+
+Specs that use the pre-baked docker image pattern (currently `specs/plugintrust`) have these constraints:
+
+1. **Image build requires a clean `pnpm build`**. The Dockerfile runs `pnpm install && pnpm build` in a fresh container with no tsgo incremental cache. If local `pnpm build` passes only because of `(cached)` annotations, the docker build will fail. Verify with: `rm -rf dist/plugin-sdk/.tsbuildinfo && pnpm build:plugin-sdk:dts`.
+
+2. **Image tag is content-hashed**. Format: `openclaw-e2e-plugintrust:<HEAD-SHA>-<file-size-fingerprint>`. Same checkout state → same tag → cache hit. Different state → new build. Stale images accumulate; remove with `docker images | grep openclaw-e2e-plugintrust`.
+
+3. **`OPENCLAW_E2E_FORCE_REBUILD=1`** bypasses the cache and forces a full docker build. Use after touching openclaw source files that don't change file sizes (edits within same byte count won't change the fingerprint; force rebuild or commit to get a new hash).
+
+4. **Pitfall: `--workspace-concurrency`**. pnpm 11 removed this flag. The Dockerfile must not pass it to `pnpm install`. `COPY patches patches` is also required because pnpm-workspace.yaml references patched dependencies.
+
+5. **Fixture marker protocol**. Plugin fixtures use env-var-driven marker files (`PLUGINTRUST_SETUP_IMPORT_MARKER`, `PLUGINTRUST_SETUP_REGISTER_MARKER`) instead of grepping CLI text. The bash probe runs under `set -u` (not `set -e`); failures accumulate in a `FAIL_LOG` and the script exits non-zero only at the end. This lets all four cases run to completion regardless of earlier failures.

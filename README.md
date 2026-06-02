@@ -80,7 +80,8 @@ Notes:
 - Browser CDP spec is native Go orchestration and does not call the old shell regression script.
 - Browser CDP spec is opt-in (`OPENCLAW_E2E_ENABLE_BROWSER_CDP=1`) because it launches real gateway/chrome processes and is slower than the default lane.
 - Weixin CLI spec is also opt-in (`OPENCLAW_E2E_ENABLE_WEIXIN=1`) because it downloads and installs a plugin tarball, then runs interactive CLI probes through a pseudo-TTY.
-- `specs/plugintrust` builds an openclaw image from a tar stream of `git ls-files` content (no writes to the host openclaw checkout). The first run takes a few minutes; subsequent runs hit the local image cache. Set `OPENCLAW_E2E_FORCE_REBUILD=1` to bypass the cache.
+- `specs/plugintrust` builds an openclaw image from a tar stream of `git ls-files` content (no writes to the host openclaw checkout). The first run takes 5–10 minutes; subsequent runs hit the local image cache (near-instant). Set `OPENCLAW_E2E_FORCE_REBUILD=1` to bypass the cache. Each openclaw checkout state gets a distinct tag (`openclaw-e2e-plugintrust:<HEAD-SHA>-<content-hash>`); stale images from older states accumulate but never collide. Remove them with `docker images | grep openclaw-e2e-plugintrust` + `docker rmi`.
+- The openclaw checkout must have a clean `pnpm build` (including `build:plugin-sdk:dts`) before the image can build. If local `pnpm build` passes because of tsgo incremental cache, clear it first: `rm -rf dist/plugin-sdk/.tsbuildinfo && pnpm build:plugin-sdk:dts`. The docker build has no cache and will surface type errors that incremental builds hide.
 
 ## Notes
 
