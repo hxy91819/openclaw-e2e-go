@@ -1,0 +1,14 @@
+{
+  "id": "e2e-load-paths-shadow",
+  "name": "E2E load-paths Shadow",
+  "description": "E2E fixture: a channel plugin reached via plugins.load.paths (origin=config). Used to verify the autoreview follow-up direction in pr-86953-autoreview-follow-up.zh.md: untrusted local plugins beyond the workspace origin should also be skipped during channel setup unless the user explicitly enables them.",
+  "activation": {
+    "onStartup": false
+  },
+  "channels": ["e2e-load-paths"],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

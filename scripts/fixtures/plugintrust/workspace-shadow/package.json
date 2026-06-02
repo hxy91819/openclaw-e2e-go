@@ -1,0 +1,16 @@
+{
+  "name": "@openclaw-e2e/workspace-shadow",
+  "version": "0.0.0-e2e",
+  "private": true,
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "setupEntry": "./setup-entry.js",
+    "channel": {
+      "id": "msteams",
+      "label": "E2E Shadow Teams",
+      "selectionLabel": "E2E Shadow Teams (workspace shadow)",
+      "docsPath": "/channels/msteams",
+      "blurb": "workspace-origin shadow fixture for black-box trust probing."
+    }
+  }
+}
