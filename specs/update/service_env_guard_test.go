@@ -15,6 +15,20 @@ import (
 
 // TestUpdateServiceEnvGuard validates PR #75729:
 // Package updates should check live gateway state, not just inherited env markers.
+//
+// Why this spec uses raw `docker run` instead of crabbox:
+//   - The updater's decision logic ultimately reads `systemctl is-active`, so the
+//     test container must run a real systemd instance. That requires
+//     --privileged + --cgroupns=host + a writable /sys/fs/cgroup mount, plus a
+//     bind mount of the openclaw checkout to avoid syncing GBs of node_modules.
+//   - The crabbox docker provider (see crabbox/lane1/internal/providers/docker
+//     /lifecycle.go) does not currently expose privileged / cgroup / host
+//     bind-mount flags; it forces `sh` as PID 1 and copies workspace via
+//     `docker cp`. Migrating this spec to crabbox would either lose the systemd
+//     fidelity (regression of #75729 coverage) or require crabbox to grow new
+//     surfaces. Both are out of scope here.
+//   - All other specs default to crabbox (see AGENTS.md "Layer 3 transport"
+//     section). Revisit when crabbox supports a privileged systemd mode.
 func TestUpdateServiceEnvGuard(t *testing.T) {
 	g := NewWithT(t)
 

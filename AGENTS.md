@@ -13,23 +13,48 @@ Layer 2: Main repo e2e/smoke (in-repo gateway behavior)
    ↓
 Layer 3: openclaw-e2e-go (black-box command-path validation)
    ├─ Layer 3a: Native Go specs (direct command spawn)
-   └─ Layer 3b: Docker-based specs (isolated environment, systemd, OS-level)
+   └─ Layer 3b: Container-isolated specs (clean env, OS-level)
+       ├─ Default: crabbox `--provider docker` (see "Layer 3b transport")
+       └─ Exception: raw `docker run` (only when crabbox cannot satisfy the need)
 ```
 
 **Rule of thumb:**
 - Fast logic assertions → Main repo
 - CLI behavior that can be tested with `runner.RunCommand` → Layer 3a
-- Systemd/gateway lifecycle, OS-level process trees, env contamination → **Layer 3b (Docker)**
+- Anything that needs a clean container, OS-level isolation, or simulated process trees → **Layer 3b**
 
-## When to Use Docker-Based Tests
+## Layer 3b transport: crabbox first, raw docker only on hard exceptions
 
-| Scenario | Use Docker? | Reason |
-|----------|-------------|--------|
-| Gateway service lifecycle (start/stop/restart) | **Yes** | Needs systemd or process supervision |
-| Env marker inheritance across process boundaries | **Yes** | Needs clean OS-level env isolation |
-| Package update from inside gateway process tree | **Yes** | Needs real process tree simulation |
-| Simple CLI output assertions | No | Use native Go `runner.RunCommand` |
-| Channel/plugin resolution | No | Use native Go spec |
+Default container-isolated specs MUST use `crabbox run --provider docker`. The
+goal is one transport, predictable lease lifecycle, and free reuse of crabbox
+artifact/observability features.
+
+| Need | crabbox docker provider | Raw docker | Verdict |
+|------|------------------------|-----------|---------|
+| Clean ubuntu container, run a bash script, capture stdout | ✅ | ✅ | **Use crabbox** |
+| Multiple env vars, fixtures synced from cwd | ✅ (`--allow-env`, sync) | ✅ | **Use crabbox** |
+| systemd PID 1 / `--privileged` / `--cgroupns=host` | ❌ not exposed | ✅ | **Raw docker, document why** |
+| Host bind-mount of a sibling repo (avoid syncing GBs) | ❌ no `-v` flag | ✅ | **Raw docker, document why** |
+| Long-lived warm container reused across runs | ✅ (`crabbox warmup --id`) | manual | **Use crabbox** |
+
+When picking raw docker, the spec MUST include a top-of-file comment that:
+1. States exactly which capability crabbox does not currently provide.
+2. Cites the relevant crabbox source file.
+3. Notes the migration trigger (e.g. "revisit when crabbox supports
+   `--docker-privileged`").
+
+Currently the only raw-docker spec is `specs/update`; see its comment block.
+
+## When to Use Container-Isolated Tests
+
+| Scenario | Container? | Transport | Reason |
+|----------|------------|-----------|--------|
+| Gateway service lifecycle (start/stop/restart, real systemd) | **Yes** | Raw docker | Needs `--privileged` + cgroup mount; crabbox docker provider does not expose these flags |
+| Env marker inheritance across process boundaries | **Yes** | crabbox | Clean OS-level env isolation in a fresh container is enough |
+| Package update from inside gateway process tree | **Yes** | Raw docker | Needs systemd to query real service state |
+| Plugin loader / catalog / setup behavior under different plugin origins | **Yes** | crabbox | Single-process CLI invocations + marker files; no systemd |
+| Simple CLI output assertions | No | Layer 3a | Use native Go `runner.RunCommand` |
+| Channel/plugin resolution against bundled-only set | No | Layer 3a | No isolation needed |
 
 ## Quick Start
 
@@ -224,10 +249,12 @@ go test ./specs/yourfeature -v
 
 | Spec | Type | Opt-in | Duration | Needs |
 |------|------|--------|----------|-------|
-| `specs/whatsapp` | Native Go | No | ~seconds | None |
+| `specs/mediaauth` | Native Go | No | ~seconds-minutes | None |
+| `scripts/smoke/image-custom-provider-auth.mjs` | Smoke wrapper | No | ~minutes | Main-repo proof test |
 | `specs/browser` | Native Go | Yes (`ENABLE_BROWSER_CDP`) | ~minutes | Chrome, real gateway |
 | `specs/weixin` | Native Go | Yes (`ENABLE_WEIXIN`) | ~minutes | Plugin tarball, pseudo-TTY |
-| `specs/update` | Docker | No | ~minutes | Docker, systemd support |
+| `specs/update` | Raw docker (systemd) | No | ~minutes | Privileged container, cgroup mount |
+| `specs/plugintrust` | crabbox docker provider (pre-baked image) | No | first run ~minutes, cached ~seconds | Docker + crabbox; no privileged needed |
 
 ## Troubleshooting
 

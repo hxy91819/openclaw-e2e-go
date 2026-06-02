@@ -41,6 +41,14 @@ OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
 OPENCLAW_E2E_ENABLE_WEIXIN=1 \
 go test ./specs/weixin -v
 
+# Media tool config auth regression (native Go gateway/tools.effective flow)
+OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
+go test ./specs/mediaauth -v
+
+# Custom provider config apiKey image auth smoke (proof test + optional Go CLI check)
+OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
+node scripts/smoke/image-custom-provider-auth.mjs
+
 # Optional baseline mode: explicitly expect browser-start CDP failure
 OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw/.worktrees/openclaw-main-e2e-cdp \
 OPENCLAW_E2E_ENABLE_BROWSER_CDP=1 \
@@ -50,6 +58,21 @@ go test ./specs/browser -v
 # Update service-env guard regression (Docker + systemd black-box)
 OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
 go test ./specs/update -v
+
+# Channel plugin trust: local-origin loader-gate follow-up
+# (crabbox docker provider; pre-bakes a single openclaw image, reuses by tag)
+OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
+go test ./specs/plugintrust -v
+
+# Same spec, but assert the autoreview follow-up gap is closed
+OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
+OPENCLAW_E2E_FOLLOWUP_EXPECT_FIXED=1 \
+go test ./specs/plugintrust -v
+
+# Device pairing requestId churn regression (native Go black-box flow)
+OPENCLAW_E2E_TARGET_REPO=/path/to/openclaw \
+OPENCLAW_E2E_ENABLE_DEVICES=1 \
+go test ./specs/devices -v
 ```
 
 Notes:
@@ -57,6 +80,7 @@ Notes:
 - Browser CDP spec is native Go orchestration and does not call the old shell regression script.
 - Browser CDP spec is opt-in (`OPENCLAW_E2E_ENABLE_BROWSER_CDP=1`) because it launches real gateway/chrome processes and is slower than the default lane.
 - Weixin CLI spec is also opt-in (`OPENCLAW_E2E_ENABLE_WEIXIN=1`) because it downloads and installs a plugin tarball, then runs interactive CLI probes through a pseudo-TTY.
+- `specs/plugintrust` builds an openclaw image from a tar stream of `git ls-files` content (no writes to the host openclaw checkout). The first run takes a few minutes; subsequent runs hit the local image cache. Set `OPENCLAW_E2E_FORCE_REBUILD=1` to bypass the cache.
 
 ## Notes
 
